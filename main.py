@@ -15,7 +15,7 @@ from adb_client import Adb, AdbError
 from config import ConfigError, ROOT, load_config
 from flow import EnvError, Flow, FlowError, SafetyAbort, decide_mode
 
-log = logging.getLogger("autosign")
+log = logging.getLogger("phantompunch")
 
 
 def setup_logging(cfg):
@@ -283,7 +283,7 @@ def cmd_selftest(cfg, args):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="autosign")
+    ap = argparse.ArgumentParser(prog="phantom-punch")
     ap.add_argument("--config", default=None)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("signin", "signout"):
