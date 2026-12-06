@@ -131,6 +131,12 @@ class Flow:
             self.check_deadline()
             img = self.adb.screencap()
             self._safety(img)
+            upd = self.hit(img, "T15")
+            if upd:
+                log.info("update dialog dismissed via T15 at %s", upd[1:])
+                self.adb.tap(upd[1], upd[2])
+                time.sleep(1.5)
+                continue
             if self.hit(img, "T12") or V.find_blue_button(img):
                 log.info("already on attendance page; BACK to workbench")
                 self.adb.back()
@@ -155,11 +161,18 @@ class Flow:
         time.sleep(3)
         unknown = 0
         scrolls = 0
+        backs = 0
         img = None
         for rnd in range(20):
             self.check_deadline()
             img = self.adb.screencap()
             self._safety(img)
+            upd = self.hit(img, "T15")
+            if upd:
+                log.info("update dialog dismissed via T15 at %s", upd[1:])
+                self.adb.tap(upd[1], upd[2])
+                time.sleep(1.5)
+                continue
             if self._dismiss_popup(img):
                 continue
             if self.hit(img, "T06"):
@@ -182,6 +195,12 @@ class Flow:
                     self.adb.swipe(w // 2, int(h * 0.7), w // 2, int(h * 0.35), 300)
                     scrolls += 1
                     time.sleep(1.2)
+                    continue
+                if backs < 2:
+                    log.warning("workbench visible but attendance icon not found; BACK to dismiss overlay")
+                    self.adb.back()
+                    backs += 1
+                    time.sleep(1.5)
                     continue
                 self.evidence(img, "icon_missing")
                 raise FlowError("workbench visible but attendance icon not found")
