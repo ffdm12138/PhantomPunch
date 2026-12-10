@@ -76,8 +76,11 @@ class Adb:
                 time.sleep(0.5)
         raise AdbError(f"screencap failed: {last_err}")
 
-    def tap(self, x, y):
-        self.shell(f"input tap {int(x)} {int(y)}")
+    def tap(self, x, y, duration_ms=None):
+        if duration_ms and duration_ms > 0:
+            self.shell(f"input swipe {int(x)} {int(y)} {int(x)} {int(y)} {int(duration_ms)}")
+        else:
+            self.shell(f"input tap {int(x)} {int(y)}")
 
     def swipe(self, x1, y1, x2, y2, ms=300):
         self.shell(f"input swipe {int(x1)} {int(y1)} {int(x2)} {int(y2)} {int(ms)}")

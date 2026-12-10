@@ -48,7 +48,7 @@ class _FakeAdb:
         self.idx += 1
         return img
 
-    def tap(self, x, y):
+    def tap(self, x, y, duration_ms=None):
         self.taps.append((x, y))
 
     def home(self):

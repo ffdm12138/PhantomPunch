@@ -25,6 +25,11 @@ SETTLE_HOLD_S = 5.0
 SETTLE_SAMPLE_S = 0.25
 VERIFY_WAIT_S = 40.0
 PROGRESS_LOG_S = 10.0
+HUMAN_TAP_MIN_MS = 70
+HUMAN_TAP_MAX_MS = 150
+HUMAN_REACTION_MIN_S = 0.12
+HUMAN_REACTION_MAX_S = 0.32
+HUMAN_JITTER_PX = 8
 
 
 def decide_mode(score04: float, score05: float):
@@ -94,17 +99,21 @@ class Flow:
         self.woke = was_on is False
         log.info("screen was_on=%s", was_on)
         self.adb.wake()
-        time.sleep(0.8)
+        self._nap(0.9, 0.2)
         if self.adb.screen_is_on() is False:
             log.warning("screen still off after wake; retrying once")
             self.adb.wake()
-            time.sleep(0.8)
+            self._nap(0.9, 0.2)
         w, h = self.adb.wm_size()
         self.screen_size = (w, h)
-        self.adb.swipe(w // 2, int(h * 0.85), w // 2, int(h * 0.25), 300)
-        time.sleep(0.8)
+        self._nap(0.3, 0.15)
+        x = w // 2 + random.randint(-w // 20, w // 20)
+        y1 = int(h * (0.85 + random.uniform(-0.02, 0.02)))
+        y2 = int(h * (0.25 + random.uniform(-0.02, 0.02)))
+        self.adb.swipe(x, y1, x, y2, random.randint(260, 400))
+        self._nap(0.9, 0.2)
         self.adb.home()
-        time.sleep(0.8)
+        self._nap(0.9, 0.2)
 
     def _safety(self, img):
         if self.hit(img, "T14"):
@@ -114,18 +123,34 @@ class Flow:
             self.evidence(img, "safety_range")
             raise SafetyAbort("out of attendance range")
 
+    def _press(self, x, y):
+        time.sleep(random.uniform(HUMAN_REACTION_MIN_S, HUMAN_REACTION_MAX_S))
+        self.adb.tap(x, y, duration_ms=random.randint(HUMAN_TAP_MIN_MS, HUMAN_TAP_MAX_MS))
+
+    def _tap_at(self, x, y, radius=None):
+        if radius is None:
+            x += random.randint(-HUMAN_JITTER_PX, HUMAN_JITTER_PX)
+            y += random.randint(-HUMAN_JITTER_PX, HUMAN_JITTER_PX)
+        else:
+            x, y = jitter_point(x, y, radius, self.cfg.tap_offset_ratio)
+        self._press(x, y)
+
+    @staticmethod
+    def _nap(base, spread=0.3):
+        time.sleep(max(0.2, base + random.uniform(-spread, spread)))
+
     def _dismiss_popup(self, img):
         popup = self.hit(img, "T08") or self.hit(img, "T09")
         if not popup:
             return False
         log.info("popup dismissed via template at %s", popup[1:])
-        self.adb.tap(popup[1], popup[2])
-        time.sleep(1.5)
+        self._tap_at(popup[1], popup[2])
+        self._nap(1.5, 0.3)
         return True
 
     def goto_workbench(self):
         self.adb.launch_app(self.cfg.package)
-        time.sleep(3)
+        self._nap(3.0, 0.7)
         img = None
         for _ in range(12):
             self.check_deadline()
@@ -134,31 +159,31 @@ class Flow:
             upd = self.hit(img, "T15")
             if upd:
                 log.info("update dialog dismissed via T15 at %s", upd[1:])
-                self.adb.tap(upd[1], upd[2])
-                time.sleep(1.5)
+                self._tap_at(upd[1], upd[2])
+                self._nap(1.5, 0.3)
                 continue
             if self.hit(img, "T12") or V.find_blue_button(img):
                 log.info("already on attendance page; BACK to workbench")
                 self.adb.back()
-                time.sleep(1.5)
+                self._nap(1.5, 0.3)
                 continue
             if self.hit(img, "T03") or self.hit(img, "T02"):
                 return img
             tab = self.hit(img, "T01")
             if tab:
-                self.adb.tap(tab[1], tab[2])
-                time.sleep(2)
+                self._tap_at(tab[1], tab[2])
+                self._nap(2.0, 0.4)
                 continue
-            time.sleep(2)
+            self._nap(2.0, 0.4)
         if img is not None:
             self.evidence(img, "workbench_fail")
         raise FlowError("cannot reach workbench")
 
     def goto_attendance(self):
         self.adb.shell(f"am force-stop {self.cfg.package}")
-        time.sleep(0.5)
+        time.sleep(random.uniform(0.4, 0.9))
         self.adb.launch_app(self.cfg.package)
-        time.sleep(3)
+        self._nap(3.0, 0.7)
         unknown = 0
         scrolls = 0
         backs = 0
@@ -170,15 +195,15 @@ class Flow:
             upd = self.hit(img, "T15")
             if upd:
                 log.info("update dialog dismissed via T15 at %s", upd[1:])
-                self.adb.tap(upd[1], upd[2])
-                time.sleep(1.5)
+                self._tap_at(upd[1], upd[2])
+                self._nap(1.5, 0.3)
                 continue
             if self._dismiss_popup(img):
                 continue
             if self.hit(img, "T06"):
                 log.info("success popup detected; BACK to dismiss")
                 self.adb.back()
-                time.sleep(1.5)
+                self._nap(1.5, 0.3)
                 continue
             if self.hit(img, "T12") or self.hit(img, "T10") or V.find_blue_button(img):
                 return img
@@ -186,37 +211,40 @@ class Flow:
             if icons:
                 top = V.topmost(icons)
                 log.info("tap attendance icon (topmost of %d) at %s", len(icons), top[1:])
-                self.adb.tap(top[1], top[2])
-                time.sleep(2.5)
+                self._tap_at(top[1], top[2])
+                self._nap(2.5, 0.5)
                 continue
             if self.hit(img, "T02"):
                 if scrolls < 2:
                     w, h = self.adb.wm_size()
-                    self.adb.swipe(w // 2, int(h * 0.7), w // 2, int(h * 0.35), 300)
+                    x = w // 2 + random.randint(-w // 20, w // 20)
+                    y1 = int(h * (0.70 + random.uniform(-0.02, 0.02)))
+                    y2 = int(h * (0.35 + random.uniform(-0.02, 0.02)))
+                    self.adb.swipe(x, y1, x, y2, random.randint(260, 400))
                     scrolls += 1
-                    time.sleep(1.2)
+                    self._nap(1.2, 0.3)
                     continue
                 if backs < 2:
                     log.warning("workbench visible but attendance icon not found; BACK to dismiss overlay")
                     self.adb.back()
                     backs += 1
-                    time.sleep(1.5)
+                    self._nap(1.5, 0.3)
                     continue
                 self.evidence(img, "icon_missing")
                 raise FlowError("workbench visible but attendance icon not found")
             tab = self.hit(img, "T01")
             if tab:
-                self.adb.tap(tab[1], tab[2])
-                time.sleep(2)
+                self._tap_at(tab[1], tab[2])
+                self._nap(2.0, 0.4)
                 continue
             unknown += 1
             log.warning("unknown page round %d (streak %d)", rnd, unknown)
             if unknown >= 3:
                 self.adb.back()
                 unknown = 0
-                time.sleep(1.5)
+                self._nap(1.5, 0.3)
             else:
-                time.sleep(2)
+                self._nap(2.0, 0.4)
         if img is not None:
             self.evidence(img, "nav_fail")
         raise FlowError("navigation to attendance page failed")
@@ -371,6 +399,7 @@ class Flow:
                 time.sleep(1.0)
                 im2 = self.adb.screencap()
                 self.evidence(im2, f"success_{expected}")
+                time.sleep(random.uniform(1.0, 2.5))
                 return "ok"
         if im2 is not None:
             self.evidence(im2, f"verify_timeout_{expected}")
@@ -388,7 +417,7 @@ class Flow:
         if self.dry_run:
             log.info("dry-run: would tap %s button at (%d,%d)", expected, tx, ty)
             return "dry"
-        self.adb.tap(tx, ty)
+        self._press(tx, ty)
         log.info("tapped %s button at (%d,%d)", expected, tx, ty)
         try:
             return self._verify_success(expected)
@@ -410,7 +439,7 @@ class Flow:
         if not self.last_button and not self._last_fallback:
             raise FlowError(f"{expected} punch not verified; punch button gone on retry")
         tx, ty = self._target_tap()
-        self.adb.tap(tx, ty)
+        self._press(tx, ty)
         log.info("retry: tapped %s button again at (%d,%d)", expected, tx, ty)
         return self._verify_success(expected)
 
